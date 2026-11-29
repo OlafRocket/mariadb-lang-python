@@ -23,8 +23,9 @@ eval KILL QUERY $id;
 
 connection con1;
 # The interrupted internal statement surfaces as inhost.sql.Error, which
-# the body does not catch: py_exec reports the Python exception.
---error ER_UNKNOWN_ERROR
+# the body does not catch.  The statement was killed: py_exec reports
+# the kill, not the Python exception.
+--error ER_QUERY_INTERRUPTED
 --reap
 SELECT 'con1 usable after KILL' AS state;
 SELECT py_exec('
@@ -56,7 +57,7 @@ eval KILL QUERY $id;
 --enable_query_log
 
 connection con1;
---error ER_UNKNOWN_ERROR
+--error ER_QUERY_INTERRUPTED
 --reap
 
 --echo # --- four connections extract at the same time ---

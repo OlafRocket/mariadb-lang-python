@@ -104,8 +104,17 @@ without a client connection?
 
 The built-in extension module `inhost` provides this (see
 `py_inhost_module.cc` and [USAGE.md](USAGE.md)). `inhost` is a
-namespace: `inhost.sql` exists today, and further server services get
-sibling submodules.
+namespace for the services of the server: `inhost.sql` for SQL, and
+`inhost.check_killed()`, `inhost.warn()` and `inhost.session`, which
+use plugin services and the functions of `mysql/plugin.h` only.
+
+Decisions on the members:
+
+| Decision | Reason |
+|---|---|
+| No write to the server error log from Python. | The file is shared by all sessions; any caller of a `py_*` function could fill it. |
+| No progress report from Python. | `thd_progress_init()` may be called once per statement (a second call fails an assertion in a debug server), and the progress state is shared with the server's own progress of `ALTER TABLE` and `LOAD DATA`. |
+| No Galera state. | The calls of the wsrep service are made for storage engines; the cluster state is in status variables, which have no plugin interface. |
 
 ```python
 import inhost

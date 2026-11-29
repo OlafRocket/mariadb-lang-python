@@ -121,6 +121,9 @@ More examples, including triggers that call external services, are in
 
 | Python module | Purpose |
 |---|---|
+| `inhost.check_killed()` | End a long body on `KILL` and on `max_statement_time` |
+| `inhost.warn()` | Add an SQL warning to the calling statement |
+| `inhost.session` | Connection id and transaction mode of the calling session |
 | `inhost.sql.query()`, `query_sets()` | Run a statement in the hosting server, return rows |
 | `inhost.sql.query_array()` | Run a statement, return one numpy array per column |
 | `inhost.sql.execute()` | Run a statement, return the affected row count |

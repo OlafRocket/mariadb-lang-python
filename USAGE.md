@@ -285,9 +285,92 @@ The built-in `inhost` module is the namespace through which Python bodies
 reach the hosting server's services (available in `py_eval`, `py_exec`,
 and named-function bodies).  It is by design not a client library:
 there is nothing to connect to, because the code already runs inside the
-server.  Current members: `inhost.version` (server version string) and
-`inhost.sql` (database access); future services (e.g. `inhost.uid`) will be
-added as further submodules.
+server.
+
+| Member | Purpose |
+|---|---|
+| `inhost.version` | Server version string |
+| `inhost.check_killed()`, `inhost.Killed` | End a long body on `KILL` and on `max_statement_time` |
+| `inhost.warn(msg)` | Add an SQL warning to the calling statement |
+| `inhost.session` | Connection id and transaction mode of the calling session |
+| `inhost.sql` | SQL from Python |
+
+`check_killed()`, `warn()` and `session` act on the session that runs
+the calling statement, in `py_eval`, `py_exec`, named functions,
+aggregates and routines in the language `PYTHON`.  On a thread that
+Python code has started (`threading.Thread`), which has no session,
+they raise `RuntimeError`.
+
+#### Ending a long body: inhost.check_killed
+
+The server cannot interrupt running Python code.  A body with a long
+loop calls `inhost.check_killed()` in the loop:
+
+```sql
+SELECT py_exec('
+import inhost
+total = 0
+for i in range(args[0]):
+    if i % 10000 == 0:
+        inhost.check_killed()
+    total += i * i
+result = total
+', 'DECIMAL', 500000000);
+```
+
+- `inhost.check_killed()` returns `None` while the statement runs
+  normally.  It raises `inhost.Killed` when the statement was killed
+  (`KILL QUERY`, `KILL CONNECTION`) or has exceeded
+  `max_statement_time`.
+- `inhost.Killed` derives from `BaseException`, as `KeyboardInterrupt`
+  does: `except Exception` does not catch it.  `finally` blocks and
+  context managers run.
+- The statement ends with the error of the kill
+  (`ER_QUERY_INTERRUPTED`, `ER_STATEMENT_TIMEOUT`), in strict and in
+  lax error mode.  The Python exception is not reported.
+- The call reads one flag of the session.  Calling it every few
+  thousand iterations is sufficient.
+
+#### Warnings: inhost.warn
+
+```sql
+SELECT py_exec('
+import inhost
+x = args[0]
+if x > 100:
+    inhost.warn("value clipped to 100")
+    x = 100
+result = x
+', 'INT', 250);
+-- 100
+SHOW WARNINGS;
+-- Warning | 1105 | value clipped to 100
+```
+
+- `inhost.warn(msg)` adds a warning with the text `msg` (a `str`) to
+  the calling statement.  The error number is 1105
+  (`ER_UNKNOWN_ERROR`) for every message.
+- The server keeps `max_error_count` messages per statement and counts
+  the rest; it cuts a message at 512 bytes.
+- The server turns the warning into an error in the statements where
+  it does so for its own warnings: `INSERT` and `UPDATE` in a strict
+  `sql_mode`.  The statement then fails with the text of the warning.
+
+#### The calling session: inhost.session
+
+| Attribute | Type | Value |
+|---|---|---|
+| `inhost.session.connection_id` | `int` | Connection id, as `CONNECTION_ID()` |
+| `inhost.session.tx_isolation` | `str` | Isolation level of the current transaction, named as in `@@tx_isolation` (`REPEATABLE-READ`) |
+| `inhost.session.tx_read_only` | `bool` | `True` when the current transaction is read only |
+
+The attributes are read only and are evaluated at each access.
+
+```sql
+SELECT py_eval('__import__("inhost").session.connection_id', 'INT');
+```
+
+#### SQL from Python: inhost.sql
 
 ```sql
 SELECT py_exec('
@@ -336,7 +419,8 @@ calling statement reads a table:
   (`test.t1`).  No session state survives between calls, and the
   caller's user variables and temporary tables are not visible.
 - `KILL QUERY` on the calling statement stops the internal statement at
-  the next row it returns.
+  the next row it returns.  The calling statement ends with
+  `ER_QUERY_INTERRUPTED`.
 - Reading a table the outer statement holds locked exclusively can
   block until timeout.
 - Writes from a per-row scalar function are semantically hazardous (the

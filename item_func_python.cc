@@ -298,7 +298,9 @@ PyObject *Item_func_python_base::execute(bool &out_owns)
         strict_errors ON  → my_error, query aborts
         strict_errors OFF → push_warning, SQL NULL
     */
-    if (lang_python_strict_errors(current_thd))
+    if (lang_python_report_kill())
+      ;
+    else if (lang_python_strict_errors(current_thd))
       raise_python_error();
     else
       emit_python_warning();

@@ -16,6 +16,7 @@ layout, the development loop and the tests.
 | `lang_routine.cc`, `.h` | Routine language `PYTHON` (`MariaDB_LANGUAGE_PLUGIN`): compiles the body of a stored function or procedure and runs it with the typed parameter fields of the server |
 | `item_sum_py_agg.cc`, `.h` | `py_agg`: native aggregate function plugin (`Item_sum_plugin`), whole-group and chunked modes |
 | `py_inhost_module.cc`, `.h` | Built-in Python module `inhost` (`inhost.sql.query`, `query_sets`, `execute`, `query_array`): parameters and Python result objects (`inhost.sql.Rows`) |
+| `py_inhost_services.cc`, `.h` | Members of `inhost` on plugin services only: `check_killed()`, `warn()`, `session` |
 | `py_inhost_rowsink.cc`, `.h` | Row sink that executes every `inhost.sql` statement: private THD plus a `Protocol` subclass; column buffer types shared with `py_agg` |
 | `py_columns.cc`, `.h` | Column buffer to numpy array conversion, shared by `query_array` and `py_agg` |
 | `marshal.cc`, `unmarshal.cc` | SQL value to Python object and back, for scalar calls |
@@ -91,6 +92,7 @@ several connections.
 | `errors`, `errors_lax` | Strict and lax error handling |
 | `settings` | System variables, numpy availability |
 | `py_named` | Named functions and the catalog |
+| `py_inhost_services` | `inhost.check_killed()` with `max_statement_time` and `KILL QUERY` in inline code, named functions, aggregates and routines; `warn()`; `session` |
 | `py_inhost` | `inhost.sql.query` / `query_sets` / `execute`: cell types, column names, parameters, several result sets, session separation |
 | `py_query_array`, `py_query_array_threads` | `query_array`: types, NULLs, parameters, errors; KILL (also of `query`) and concurrent connections |
 | `py_agg`, `py_agg_threads` | `py_agg` with functions: types, DISTINCT, FILTER, windows, limits; KILL and concurrent connections |
@@ -130,5 +132,7 @@ error. Places to re-check:
 |---|---|
 | All SQL functions | `Create_native_func`, `Plugin_function`, `Item_func_hybrid_field_type` |
 | `py_agg` | `Item_sum_plugin` (`add_row`, `aggregation_arg`, `supports_removal`), `Item_args::set_arguments()` to install several arguments |
+| `inhost.check_killed()`, `warn()`, `session` | Plugin services only (kill statement, print error), the session accessors of `mysql/plugin.h` and `_current_thd()`. No server structure is read |
+| Report of a kill in place of the Python exception (`lang_python_report_kill()`) | `THD::killed`, `THD::send_kill_message()` |
 | `inhost.sql` (`query`, `query_sets`, `execute`, `query_array`) | `Ed_connection::execute_direct(Protocol *, LEX_STRING)`, the THD setup copied from `mysql_real_connect_local()`, `Protocol::store_*()` dispatch, `select_send::send_data()` calling `prepare_for_resend()` per row (details in `py_inhost_rowsink.cc`) |
 | Catalog | Plugin SQL service (`mysql_real_connect_local`) |

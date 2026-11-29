@@ -350,6 +350,8 @@ class Language_routine_python: public Language_routine
   */
   void report(uint sql_error)
   {
+    if (lang_python_report_kill())
+      return;
     PyObject *error= PyErr_GetRaisedException();
     PyObject *described= nullptr;
     const char *text= nullptr;

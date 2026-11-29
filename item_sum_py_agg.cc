@@ -363,6 +363,8 @@ PyObject *Item_sum_py_agg::build_args(State *st)
 
 void Item_sum_py_agg::report_python_error()
 {
+  if (lang_python_report_kill())
+    return;
   char buf[512];
   lang_python_format_exc("py_agg", buf, sizeof(buf));
   if (m_entry->strict_errors)

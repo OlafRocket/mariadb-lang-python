@@ -41,8 +41,9 @@ their own sections below.
 - **A runaway Python call blocks the whole server's Python, not just its own
   connection.**  Because of the single GIL, an infinite loop or a
   long-running `py_exec` holds the GIL and stalls every other connection's
-  Python calls.  There is no execution timeout, no memory cap, and no way
-  to interrupt a call.
+  Python calls.  There is no memory cap.  `KILL` and
+  `max_statement_time` end a body only when it asks with
+  `inhost.check_killed()`; a body that does not ask runs to its end.
 
 - **`py_eval` compiles its expression on every call**, so per-row use
   pays the parse and compile cost for every row (about 23 µs per row
@@ -122,6 +123,29 @@ their own sections below.
   `py_replace_function` affects the next statement, not one in flight,
   which makes drop/replace safe under load.
 
+## The inhost module
+
+- **`inhost.check_killed()` is cooperative.**  The body decides where
+  it can be interrupted.  Python code that does not call it, and C
+  extension code (a numpy operation, a model forward pass), run to
+  their end after a `KILL`.
+
+- **`inhost.warn()` can fail the statement.**  In `INSERT` and `UPDATE`
+  under a strict `sql_mode` the server turns every warning into an
+  error.  All messages carry the error number 1105.
+
+- **No session on threads that Python starts.**  `check_killed()`,
+  `warn()` and `inhost.session` raise `RuntimeError` there.
+
+- **`inhost.session` has three attributes** (`connection_id`,
+  `tx_isolation`, `tx_read_only`).  The plugin interface of the server
+  has no function to read other system or status variables.
+
+- **Not included:** a progress report (`thd_progress_init()` may be
+  called once per statement and shares its state with the progress of
+  `ALTER TABLE` and `LOAD DATA`) and a write to the server error log
+  (a file shared by all sessions).
+
 ## In-process DB access (Phase 1.6)
 
 - **Every `inhost.sql` call (`query`, `execute`, `query_array`) is its
@@ -186,8 +210,9 @@ their own sections below.
 - **Window frames are recomputed in full** for every output row
   (`supports_removal()` is false): quadratic cost on large frames.
 - **Row order inside a group is undefined**, also under `DISTINCT`.
-- **The Python call of a group is not interruptible by `KILL`**; the
-  row scan before it is.
+- **The Python call of a group is interrupted by `KILL` only when it
+  asks** (`inhost.check_killed()`); the row scan before it is always
+  interruptible.
 - **DECIMAL results are declared as `DECIMAL(64,38)`** in
   `CREATE TABLE ... SELECT`, since the function declares no precision.
 
@@ -207,8 +232,9 @@ Stored functions and procedures created with
 - **Requires a server with the language plugin type**
   (`MariaDB_LANGUAGE_PLUGIN`), which MariaDB 13.3 does not have.
 
-- **`KILL` and `max_statement_time` do not stop a running body.**  The
-  statement ends when the body returns.
+- **`KILL` and `max_statement_time` stop a running body only when it
+  asks** (`inhost.check_killed()`).  Otherwise the statement ends when
+  the body returns.
 
 - **The Python thread state is created and destroyed for every call.**
   The per-row cost is higher than that of `py_call`, which keeps the

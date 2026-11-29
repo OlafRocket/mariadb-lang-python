@@ -1,0 +1,208 @@
+#
+# The built-in inhost module: check_killed(), warn(), session
+#
+#
+# inhost.check_killed() and inhost.Killed
+#
+# --- a statement that is not killed ---
+SELECT py_exec('
+import inhost
+result = repr(inhost.check_killed())
+', 'VARCHAR') AS not_killed;
+not_killed
+None
+SELECT py_eval('__import__("inhost").Killed.__mro__[1].__name__', 'VARCHAR') AS base_class;
+base_class
+BaseException
+# --- max_statement_time ends a body that asks ---
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_exec('
+import inhost, time
+while True:
+    inhost.check_killed()
+    time.sleep(0.01)
+', 'INT') AS spin;
+ERROR 70100: Query was interrupted: execution time limit 0.3 sec exceeded
+# --- "except Exception" does not catch Killed ---
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_exec('
+import inhost, time
+while True:
+    try:
+        inhost.check_killed()
+    except Exception:
+        pass
+    time.sleep(0.01)
+', 'INT') AS spin;
+ERROR 70100: Query was interrupted: execution time limit 0.3 sec exceeded
+# --- the same with lax errors: the kill is an error, not a warning ---
+SET SESSION lang_python_strict_errors = 0;
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_exec('
+import inhost, time
+while True:
+    inhost.check_killed()
+    time.sleep(0.01)
+', 'INT') AS spin;
+ERROR 70100: Query was interrupted: execution time limit 0.3 sec exceeded
+SET SESSION lang_python_strict_errors = 1;
+# --- named function, once per row ---
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1), (2), (3);
+SELECT py_create_function('spin', 'INT', 'x', '
+import inhost, time
+while x == 2:
+    inhost.check_killed()
+    time.sleep(0.01)
+result = x
+');
+py_create_function('spin', 'INT', 'x', '
+import inhost, time
+while x == 2:
+    inhost.check_killed()
+    time.sleep(0.01)
+result = x
+')
+1
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_call('spin', a) FROM t1 ORDER BY a;
+ERROR 70100: Query was interrupted: execution time limit 0.3 sec exceeded
+SELECT py_call('spin', a) AS after_timeout FROM t1 WHERE a <> 2 ORDER BY a;
+after_timeout
+1
+3
+# --- KILL QUERY from another connection ---
+connect  con1,localhost,root,,test;
+SELECT py_call('spin', 2) AS spin;
+connection default;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT py_call('spin', 1) AS after_kill;
+after_kill
+1
+disconnect con1;
+connection default;
+SELECT py_drop_function('spin');
+py_drop_function('spin')
+1
+# --- aggregate: the Python call of a group ---
+SELECT py_create_function('spin_agg', 'INT', 'xs', '
+import inhost, time
+while True:
+    inhost.check_killed()
+    time.sleep(0.01)
+');
+py_create_function('spin_agg', 'INT', 'xs', '
+import inhost, time
+while True:
+    inhost.check_killed()
+    time.sleep(0.01)
+')
+1
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_agg('spin_agg', a) FROM t1;
+ERROR 70100: Query was interrupted: execution time limit 0.3 sec exceeded
+SELECT py_drop_function('spin_agg');
+py_drop_function('spin_agg')
+1
+# --- stored function in the language PYTHON ---
+CREATE FUNCTION spin_routine(x INT) RETURNS INT LANGUAGE PYTHON AS $$
+import inhost, time
+while x == 2:
+    inhost.check_killed()
+    time.sleep(0.01)
+return x
+$$;
+SET STATEMENT max_statement_time = 0.3 FOR SELECT spin_routine(a) FROM t1 ORDER BY a;
+ERROR 70100: Query was interrupted: execution time limit 0.3 sec exceeded
+SELECT spin_routine(a) AS after_timeout FROM t1 WHERE a <> 2 ORDER BY a;
+after_timeout
+1
+3
+DROP FUNCTION spin_routine;
+#
+# inhost.warn()
+#
+SELECT py_exec('
+import inhost
+inhost.warn("value clipped")
+result = 1
+', 'INT') AS r;
+r
+1
+Warnings:
+Warning	1105	value clipped
+SELECT py_exec('
+import inhost
+inhost.warn("row %d" % args[0])
+result = args[0]
+', 'INT', a) AS r FROM t1 ORDER BY a;
+r
+1
+2
+3
+Warnings:
+Warning	1105	row 1
+Warning	1105	row 2
+Warning	1105	row 3
+# --- the message is a str ---
+SELECT py_exec('
+import inhost
+inhost.warn(5)
+', 'INT');
+ERROR HY000: py_exec: TypeError: argument 1 must be str, not int
+# --- INSERT in a strict sql_mode: the server turns the warning into an error ---
+SET @save_sql_mode= @@sql_mode;
+SET sql_mode= 'STRICT_ALL_TABLES';
+INSERT INTO t1 VALUES (py_exec('
+import inhost
+inhost.warn("in a strict INSERT")
+result = 4
+', 'INT'));
+ERROR HY000: in a strict INSERT
+SET sql_mode= @save_sql_mode;
+SELECT a FROM t1 ORDER BY a;
+a
+1
+2
+3
+#
+# inhost.session
+#
+SELECT py_eval('__import__("inhost").session.connection_id', 'INT') = CONNECTION_ID() AS same_id;
+same_id
+1
+SELECT py_eval('__import__("inhost").session.tx_isolation', 'VARCHAR') AS tx_isolation,
+py_eval('repr(__import__("inhost").session.tx_read_only)', 'VARCHAR') AS tx_read_only;
+tx_isolation	tx_read_only
+REPEATABLE-READ	False
+SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+SET SESSION TRANSACTION READ ONLY;
+SELECT py_eval('__import__("inhost").session.tx_isolation', 'VARCHAR') AS tx_isolation,
+py_eval('repr(__import__("inhost").session.tx_read_only)', 'VARCHAR') AS tx_read_only;
+tx_isolation	tx_read_only
+SERIALIZABLE	True
+SET SESSION TRANSACTION READ WRITE;
+SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+# --- the attributes are read only; the type has no constructor ---
+SELECT py_exec('
+import inhost
+inhost.session.connection_id = 1
+', 'INT');
+ERROR HY000: py_exec: AttributeError: attribute 'connection_id' of 'inhost.Session' objects is not writable
+SELECT py_eval('type(__import__("inhost").session)()', 'INT');
+ERROR HY000: py_eval: TypeError: cannot create 'inhost.Session' instances
+# --- a thread started by Python has no session ---
+SELECT py_exec('
+import inhost, threading
+out = []
+def ask():
+    try:
+        inhost.check_killed()
+    except RuntimeError as e:
+        out.append(str(e))
+t = threading.Thread(target=ask)
+t.start()
+t.join()
+result = out[0]
+', 'VARCHAR') AS in_thread;
+in_thread
+inhost: this thread does not run a statement of the server
+# --- cleanup ---
+DROP TABLE t1;
+DROP TABLE mysql.lang_python_func;

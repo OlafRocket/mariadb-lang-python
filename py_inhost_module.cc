@@ -23,6 +23,8 @@
   Current members:
 
       inhost.version       server version string
+      inhost.check_killed(), inhost.Killed, inhost.warn(), inhost.session
+                           see py_inhost_services.cc
       inhost.sql           in-process database access:
 
       import inhost
@@ -83,6 +85,7 @@
 
 #include "lang_python.h"
 #include "py_inhost_module.h"
+#include "py_inhost_services.h"
 #include "py_inhost_rowsink.h"
 #include "py_columns.h"
 
@@ -560,9 +563,11 @@ static struct PyModuleDef inhost_moduledef=
   "inhost",
   "Services of the hosting MariaDB server (lang_python).\n\n"
   "Not a client library: the code already runs inside the server.\n"
-  "Members: version (server version string), sql (database access).",
+  "Members: version (server version string); check_killed() and\n"
+  "Killed; warn(msg); session (connection_id, tx_isolation,\n"
+  "tx_read_only); sql (database access).",
   -1,
-  nullptr,
+  py_inhost_methods,
   nullptr, nullptr, nullptr, nullptr
 };
 
@@ -601,6 +606,7 @@ extern "C" PyObject *PyInit_lang_python_inhost(void)
   }
 
   if (PyModule_AddStringConstant(inhost, "version", MYSQL_SERVER_VERSION) < 0 ||
+      py_inhost_services_add(inhost) ||
       PyModule_AddObject(inhost, "sql", sql) < 0)
   {
     /* AddObject only steals the reference on success */

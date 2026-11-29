@@ -111,6 +111,16 @@ bool lang_python_strict_errors(THD *thd)
   return THDVAR(thd, strict_errors);
 }
 
+bool lang_python_report_kill()
+{
+  THD *thd= current_thd;
+  if (!thd || !thd->killed)
+    return false;
+  PyErr_Clear();
+  thd->send_kill_message();
+  return true;
+}
+
 /*
   lang_python_db_access: kill switch for the built-in `inhost.sql` Python
   module (Phase 1.6).  ON (default): bodies may run SQL on an internal

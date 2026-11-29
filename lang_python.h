@@ -46,6 +46,15 @@ PyObject *lang_python_dedent_source(const char *src);
 void lang_python_format_exc(const char *prefix, char *buf, size_t buflen);
 
 /*
+  A killed statement reports the kill, not the Python exception that
+  ended the body (inhost.check_killed() raises one for this purpose).
+  Returns true, with the pending exception cleared and the kill
+  reported, when the calling statement was killed.  Defined in
+  lang_python.cc.
+*/
+bool lang_python_report_kill();
+
+/*
   Interned Python strings for the names the plugin looks up on every call.
   Created at plugin init, released at deinit; borrowed by all users.
   Dict access with these objects skips the per-call decoding and interning
