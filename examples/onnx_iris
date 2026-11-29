@@ -1,0 +1,266 @@
+-- Run an ONNX model inside the server.
+--
+-- The model is a logistic regression trained on the Iris data set: four
+-- measurements of a flower in, the species of the flower out.  It is
+-- trained outside the server (onnx_iris_train.py), exported to ONNX and
+-- stored in a BLOB column.  The server only runs it, with ONNX Runtime.
+--
+--   example_onnx_load      loads a model from the table into memory
+--   example_onnx_predict   one prediction per row, with py_call
+--   example_onnx_accuracy  one batch per group, with py_agg
+--
+-- Requires the onnxruntime module: pip install onnxruntime
+-- Requires MariaDB 13.3 or later for py_agg.
+
+CREATE SCHEMA IF NOT EXISTS xmp;
+USE xmp;
+
+CREATE OR REPLACE TABLE models (
+    name VARCHAR(64) NOT NULL,
+    model MEDIUMBLOB NOT NULL,
+    PRIMARY KEY (name)
+);
+
+CREATE OR REPLACE TABLE iris (
+    id INT NOT NULL AUTO_INCREMENT,
+    sepal_len DOUBLE NOT NULL,
+    sepal_wid DOUBLE NOT NULL,
+    petal_len DOUBLE NOT NULL,
+    petal_wid DOUBLE NOT NULL,
+    species VARCHAR(10) NOT NULL,
+    PRIMARY KEY (id)
+);
+
+-- The two INSERT statements are the output of onnx_iris_train.py.
+-- Model: 554 bytes, accuracy on the data set 0.9733
+INSERT INTO models (name, model) VALUES
+    ('iris', x'08081208736b6c326f6e6e781a06312e32302e30220761692e6f6e6e78280032003aea030aac020a05696e70757412056c6162656c121270726f626162696c6974795f74656e736f721a104c696e656172436c617373696669657222104c696e656172436c61737369666965722a370a13636c6173736c6162656c735f737472696e67734a067365746f73614a0a7665727369636f6c6f724a0976697267696e696361a001082a4d0a0c636f656666696369656e74733d6b2bd9be3db861773f3dc10621c03db2808abf3d3dde083f3d150ba4be3d0efd53be3dc47871bf3d3d44e2bd3d2e5c25bf3d92462e403d8a9e0140a001062a1e0a0a696e74657263657074733d71af1d413d78fc0e403d8f6e41c1a001062a120a0b6d756c74695f636c6173731801a001022a1c0a0e706f73745f7472616e73666f726d2207534f46544d4158a001033a0a61692e6f6e6e782e6d6c0a560a1270726f626162696c6974795f74656e736f72120d70726f626162696c69746965731a0a4e6f726d616c697a6572220a4e6f726d616c697a65722a0d0a046e6f726d22024c31a001033a0a61692e6f6e6e782e6d6c12184f4e4e58284c6f67697374696352656772657373696f6e295a150a05696e707574120c0a0a080112060a000a02080462110a056c6162656c12080a06080812020a00621d0a0d70726f626162696c6974696573120c0a0a080112060a000a020803420e0a0a61692e6f6e6e782e6d6c100142040a00101142040a001011');
+
+INSERT INTO iris (sepal_len, sepal_wid, petal_len, petal_wid, species) VALUES
+    (5.1, 3.5, 1.4, 0.2, 'setosa'),
+    (4.9, 3.0, 1.4, 0.2, 'setosa'),
+    (4.7, 3.2, 1.3, 0.2, 'setosa'),
+    (4.6, 3.1, 1.5, 0.2, 'setosa'),
+    (5.0, 3.6, 1.4, 0.2, 'setosa'),
+    (5.4, 3.9, 1.7, 0.4, 'setosa'),
+    (4.6, 3.4, 1.4, 0.3, 'setosa'),
+    (5.0, 3.4, 1.5, 0.2, 'setosa'),
+    (4.4, 2.9, 1.4, 0.2, 'setosa'),
+    (4.9, 3.1, 1.5, 0.1, 'setosa'),
+    (5.4, 3.7, 1.5, 0.2, 'setosa'),
+    (4.8, 3.4, 1.6, 0.2, 'setosa'),
+    (4.8, 3.0, 1.4, 0.1, 'setosa'),
+    (4.3, 3.0, 1.1, 0.1, 'setosa'),
+    (5.8, 4.0, 1.2, 0.2, 'setosa'),
+    (5.7, 4.4, 1.5, 0.4, 'setosa'),
+    (5.4, 3.9, 1.3, 0.4, 'setosa'),
+    (5.1, 3.5, 1.4, 0.3, 'setosa'),
+    (5.7, 3.8, 1.7, 0.3, 'setosa'),
+    (5.1, 3.8, 1.5, 0.3, 'setosa'),
+    (5.4, 3.4, 1.7, 0.2, 'setosa'),
+    (5.1, 3.7, 1.5, 0.4, 'setosa'),
+    (4.6, 3.6, 1.0, 0.2, 'setosa'),
+    (5.1, 3.3, 1.7, 0.5, 'setosa'),
+    (4.8, 3.4, 1.9, 0.2, 'setosa'),
+    (5.0, 3.0, 1.6, 0.2, 'setosa'),
+    (5.0, 3.4, 1.6, 0.4, 'setosa'),
+    (5.2, 3.5, 1.5, 0.2, 'setosa'),
+    (5.2, 3.4, 1.4, 0.2, 'setosa'),
+    (4.7, 3.2, 1.6, 0.2, 'setosa'),
+    (4.8, 3.1, 1.6, 0.2, 'setosa'),
+    (5.4, 3.4, 1.5, 0.4, 'setosa'),
+    (5.2, 4.1, 1.5, 0.1, 'setosa'),
+    (5.5, 4.2, 1.4, 0.2, 'setosa'),
+    (4.9, 3.1, 1.5, 0.2, 'setosa'),
+    (5.0, 3.2, 1.2, 0.2, 'setosa'),
+    (5.5, 3.5, 1.3, 0.2, 'setosa'),
+    (4.9, 3.6, 1.4, 0.1, 'setosa'),
+    (4.4, 3.0, 1.3, 0.2, 'setosa'),
+    (5.1, 3.4, 1.5, 0.2, 'setosa'),
+    (5.0, 3.5, 1.3, 0.3, 'setosa'),
+    (4.5, 2.3, 1.3, 0.3, 'setosa'),
+    (4.4, 3.2, 1.3, 0.2, 'setosa'),
+    (5.0, 3.5, 1.6, 0.6, 'setosa'),
+    (5.1, 3.8, 1.9, 0.4, 'setosa'),
+    (4.8, 3.0, 1.4, 0.3, 'setosa'),
+    (5.1, 3.8, 1.6, 0.2, 'setosa'),
+    (4.6, 3.2, 1.4, 0.2, 'setosa'),
+    (5.3, 3.7, 1.5, 0.2, 'setosa'),
+    (5.0, 3.3, 1.4, 0.2, 'setosa'),
+    (7.0, 3.2, 4.7, 1.4, 'versicolor'),
+    (6.4, 3.2, 4.5, 1.5, 'versicolor'),
+    (6.9, 3.1, 4.9, 1.5, 'versicolor'),
+    (5.5, 2.3, 4.0, 1.3, 'versicolor'),
+    (6.5, 2.8, 4.6, 1.5, 'versicolor'),
+    (5.7, 2.8, 4.5, 1.3, 'versicolor'),
+    (6.3, 3.3, 4.7, 1.6, 'versicolor'),
+    (4.9, 2.4, 3.3, 1.0, 'versicolor'),
+    (6.6, 2.9, 4.6, 1.3, 'versicolor'),
+    (5.2, 2.7, 3.9, 1.4, 'versicolor'),
+    (5.0, 2.0, 3.5, 1.0, 'versicolor'),
+    (5.9, 3.0, 4.2, 1.5, 'versicolor'),
+    (6.0, 2.2, 4.0, 1.0, 'versicolor'),
+    (6.1, 2.9, 4.7, 1.4, 'versicolor'),
+    (5.6, 2.9, 3.6, 1.3, 'versicolor'),
+    (6.7, 3.1, 4.4, 1.4, 'versicolor'),
+    (5.6, 3.0, 4.5, 1.5, 'versicolor'),
+    (5.8, 2.7, 4.1, 1.0, 'versicolor'),
+    (6.2, 2.2, 4.5, 1.5, 'versicolor'),
+    (5.6, 2.5, 3.9, 1.1, 'versicolor'),
+    (5.9, 3.2, 4.8, 1.8, 'versicolor'),
+    (6.1, 2.8, 4.0, 1.3, 'versicolor'),
+    (6.3, 2.5, 4.9, 1.5, 'versicolor'),
+    (6.1, 2.8, 4.7, 1.2, 'versicolor'),
+    (6.4, 2.9, 4.3, 1.3, 'versicolor'),
+    (6.6, 3.0, 4.4, 1.4, 'versicolor'),
+    (6.8, 2.8, 4.8, 1.4, 'versicolor'),
+    (6.7, 3.0, 5.0, 1.7, 'versicolor'),
+    (6.0, 2.9, 4.5, 1.5, 'versicolor'),
+    (5.7, 2.6, 3.5, 1.0, 'versicolor'),
+    (5.5, 2.4, 3.8, 1.1, 'versicolor'),
+    (5.5, 2.4, 3.7, 1.0, 'versicolor'),
+    (5.8, 2.7, 3.9, 1.2, 'versicolor'),
+    (6.0, 2.7, 5.1, 1.6, 'versicolor'),
+    (5.4, 3.0, 4.5, 1.5, 'versicolor'),
+    (6.0, 3.4, 4.5, 1.6, 'versicolor'),
+    (6.7, 3.1, 4.7, 1.5, 'versicolor'),
+    (6.3, 2.3, 4.4, 1.3, 'versicolor'),
+    (5.6, 3.0, 4.1, 1.3, 'versicolor'),
+    (5.5, 2.5, 4.0, 1.3, 'versicolor'),
+    (5.5, 2.6, 4.4, 1.2, 'versicolor'),
+    (6.1, 3.0, 4.6, 1.4, 'versicolor'),
+    (5.8, 2.6, 4.0, 1.2, 'versicolor'),
+    (5.0, 2.3, 3.3, 1.0, 'versicolor'),
+    (5.6, 2.7, 4.2, 1.3, 'versicolor'),
+    (5.7, 3.0, 4.2, 1.2, 'versicolor'),
+    (5.7, 2.9, 4.2, 1.3, 'versicolor'),
+    (6.2, 2.9, 4.3, 1.3, 'versicolor'),
+    (5.1, 2.5, 3.0, 1.1, 'versicolor'),
+    (5.7, 2.8, 4.1, 1.3, 'versicolor'),
+    (6.3, 3.3, 6.0, 2.5, 'virginica'),
+    (5.8, 2.7, 5.1, 1.9, 'virginica'),
+    (7.1, 3.0, 5.9, 2.1, 'virginica'),
+    (6.3, 2.9, 5.6, 1.8, 'virginica'),
+    (6.5, 3.0, 5.8, 2.2, 'virginica'),
+    (7.6, 3.0, 6.6, 2.1, 'virginica'),
+    (4.9, 2.5, 4.5, 1.7, 'virginica'),
+    (7.3, 2.9, 6.3, 1.8, 'virginica'),
+    (6.7, 2.5, 5.8, 1.8, 'virginica'),
+    (7.2, 3.6, 6.1, 2.5, 'virginica'),
+    (6.5, 3.2, 5.1, 2.0, 'virginica'),
+    (6.4, 2.7, 5.3, 1.9, 'virginica'),
+    (6.8, 3.0, 5.5, 2.1, 'virginica'),
+    (5.7, 2.5, 5.0, 2.0, 'virginica'),
+    (5.8, 2.8, 5.1, 2.4, 'virginica'),
+    (6.4, 3.2, 5.3, 2.3, 'virginica'),
+    (6.5, 3.0, 5.5, 1.8, 'virginica'),
+    (7.7, 3.8, 6.7, 2.2, 'virginica'),
+    (7.7, 2.6, 6.9, 2.3, 'virginica'),
+    (6.0, 2.2, 5.0, 1.5, 'virginica'),
+    (6.9, 3.2, 5.7, 2.3, 'virginica'),
+    (5.6, 2.8, 4.9, 2.0, 'virginica'),
+    (7.7, 2.8, 6.7, 2.0, 'virginica'),
+    (6.3, 2.7, 4.9, 1.8, 'virginica'),
+    (6.7, 3.3, 5.7, 2.1, 'virginica'),
+    (7.2, 3.2, 6.0, 1.8, 'virginica'),
+    (6.2, 2.8, 4.8, 1.8, 'virginica'),
+    (6.1, 3.0, 4.9, 1.8, 'virginica'),
+    (6.4, 2.8, 5.6, 2.1, 'virginica'),
+    (7.2, 3.0, 5.8, 1.6, 'virginica'),
+    (7.4, 2.8, 6.1, 1.9, 'virginica'),
+    (7.9, 3.8, 6.4, 2.0, 'virginica'),
+    (6.4, 2.8, 5.6, 2.2, 'virginica'),
+    (6.3, 2.8, 5.1, 1.5, 'virginica'),
+    (6.1, 2.6, 5.6, 1.4, 'virginica'),
+    (7.7, 3.0, 6.1, 2.3, 'virginica'),
+    (6.3, 3.4, 5.6, 2.4, 'virginica'),
+    (6.4, 3.1, 5.5, 1.8, 'virginica'),
+    (6.0, 3.0, 4.8, 1.8, 'virginica'),
+    (6.9, 3.1, 5.4, 2.1, 'virginica'),
+    (6.7, 3.1, 5.6, 2.4, 'virginica'),
+    (6.9, 3.1, 5.1, 2.3, 'virginica'),
+    (5.8, 2.7, 5.1, 1.9, 'virginica'),
+    (6.8, 3.2, 5.9, 2.3, 'virginica'),
+    (6.7, 3.3, 5.7, 2.5, 'virginica'),
+    (6.7, 3.0, 5.2, 2.3, 'virginica'),
+    (6.3, 2.5, 5.0, 1.9, 'virginica'),
+    (6.5, 3.0, 5.2, 2.0, 'virginica'),
+    (6.2, 3.4, 5.4, 2.3, 'virginica'),
+    (5.9, 3.0, 5.1, 1.8, 'virginica');
+
+
+-- Load a model.  The session is kept in a module of the interpreter, which
+-- all connections share, under the name of the model.  It stays in memory
+-- until the server stops: after a restart, the statement that loads the
+-- model runs again.  Loading a name again replaces the session.
+-- One thread per session: the server already runs one thread per query.
+SELECT py_replace_function('example_onnx_load', 'VARCHAR', 'name,model', '
+    import sys, types
+    import onnxruntime
+    store = sys.modules.get("example_onnx")
+    if store is None:
+        store = types.ModuleType("example_onnx")
+        store.sessions = {}
+        sys.modules["example_onnx"] = store
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 1
+    options.inter_op_num_threads = 1
+    store.sessions[name] = onnxruntime.InferenceSession(model, options)
+    result = name
+');
+
+SELECT py_call('example_onnx_load', name, model) AS loaded
+    FROM models WHERE name = 'iris';
+
+
+-- One prediction per row: a matrix of one row goes through the model.
+SELECT py_replace_function('example_onnx_predict', 'VARCHAR',
+                           'name,sepal_len,sepal_wid,petal_len,petal_wid', '
+    import sys
+    import numpy
+    store = sys.modules.get("example_onnx")
+    if store is None or name not in store.sessions:
+        raise Exception("model " + name + " is not loaded")
+    x = numpy.array([[sepal_len, sepal_wid, petal_len, petal_wid]],
+                    dtype=numpy.float32)
+    result = store.sessions[name].run(["label"], {"input": x})[0][0]
+');
+
+SELECT id, species,
+       py_call('example_onnx_predict', 'iris',
+               sepal_len, sepal_wid, petal_len, petal_wid) AS predicted
+    FROM iris WHERE id IN (1, 51, 101);
+
+-- The prediction is a SQL value: the flowers that the model gets wrong.
+SELECT id, species,
+       py_call('example_onnx_predict', 'iris',
+               sepal_len, sepal_wid, petal_len, petal_wid) AS predicted
+    FROM iris
+    HAVING predicted <> species;
+
+
+-- One batch per group: py_agg passes each column as a numpy array, and the
+-- group goes through the model in one call.  The result is the share of
+-- correct predictions.  A constant argument arrives as an array with one
+-- entry per row, so the name of the model is its first entry.
+SELECT py_replace_function('example_onnx_accuracy', 'DOUBLE',
+        'name,sepal_len,sepal_wid,petal_len,petal_wid,species', '
+    import sys
+    import numpy
+    store = sys.modules.get("example_onnx")
+    if store is None or name[0] not in store.sessions:
+        raise Exception("model " + name[0] + " is not loaded")
+    x = numpy.column_stack([sepal_len, sepal_wid, petal_len, petal_wid])
+    x = x.astype(numpy.float32)
+    label = store.sessions[name[0]].run(["label"], {"input": x})[0]
+    result = float((label == species).mean())
+');
+
+SELECT py_agg('example_onnx_accuracy', 'iris',
+              sepal_len, sepal_wid, petal_len, petal_wid, species) AS accuracy
+    FROM iris;
+
+SELECT species, COUNT(*) AS flowers,
+       py_agg('example_onnx_accuracy', 'iris',
+              sepal_len, sepal_wid, petal_len, petal_wid, species) AS accuracy
+    FROM iris GROUP BY species;

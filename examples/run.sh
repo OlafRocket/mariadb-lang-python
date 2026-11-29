@@ -6,12 +6,14 @@
 #
 # With no example file, every side-effect-free example runs. slack_send
 # and pagerduty_send notify real endpoints (Slack / PagerDuty), so they
-# are optional: they run only when named explicitly.
+# are optional: they run only when named explicitly. onnx_iris creates
+# tables and needs the onnxruntime module, so it is optional as well.
 #
 # Examples:
 #   ./run.sh                          # get_python_path, misc, ping
 #   ./run.sh ping -h 127.0.0.1        # one example, extra client options
 #   ./run.sh slack_send               # optional example, explicit opt-in
+#   ./run.sh onnx_iris                # optional example, needs onnxruntime
 set -eu
 
 dir=$(dirname "$0")

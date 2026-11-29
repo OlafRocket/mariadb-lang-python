@@ -32,6 +32,15 @@ The files:
   value.
 - `get_python_path` returns the interpreter path (`example_python_path`), so
   an external tool knows where to `pip install` modules.
+- `onnx_iris` runs an ONNX model inside the server. The model, a
+  classifier of 554 bytes trained on the Iris data set, is stored in a
+  BLOB column. `example_onnx_load` loads it into memory,
+  `example_onnx_predict` returns one prediction per row with `py_call`,
+  and `example_onnx_accuracy` passes a whole group through the model in
+  one call with `py_agg`. Requires the `onnxruntime` module and MariaDB
+  13.3 or later. `onnx_iris_train.py` is the script that trained and
+  exported the model; it runs outside the server and is not needed to run
+  the example.
 
 ## Running the examples
 
@@ -42,12 +51,19 @@ so each statement, Python source included, is echoed before its result:
 ./run.sh                        # all side-effect-free examples
 ./run.sh misc -h 127.0.0.1 -u root
 ./run.sh slack_send             # optional, must be named explicitly
+./run.sh onnx_iris              # optional, must be named explicitly
 ```
 
 Extra arguments are passed to the client. `slack_send` and
 `pagerduty_send` are optional: they post to real endpoints, so the
 no-argument form skips them and they run only when named explicitly.
 Set the webhook URL / routing key in their `config` tables first.
+`onnx_iris` is optional because it creates tables in the schema `xmp`
+and needs `onnxruntime` in the bundled interpreter:
+
+```sh
+<plugindir>/lang_python/bin/python3.14 -m pip install onnxruntime
+```
 
 List the installed functions and clean up:
 
@@ -55,7 +71,7 @@ List the installed functions and clean up:
 SELECT name, return_type, param_names FROM mysql.lang_python_func
     WHERE name LIKE 'example\_%';
 SELECT py_drop_function('example_ping');            -- and so on
-DROP SCHEMA IF EXISTS xmp;                          -- slack/pagerduty demo objects
+DROP SCHEMA IF EXISTS xmp;                          -- slack/pagerduty/onnx demo objects
 ```
 
 ## To-Do
