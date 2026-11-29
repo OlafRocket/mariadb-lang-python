@@ -41,6 +41,13 @@ The files:
   13.3 or later. `onnx_iris_train.py` is the script that trained and
   exported the model; it runs outside the server and is not needed to run
   the example.
+- `onnx_train` trains the model inside the server. `example_onnx_train`
+  receives the training rows as numpy arrays through `py_agg`, fits a
+  logistic regression and returns the model as ONNX bytes, which
+  `INSERT ... SELECT` stores in the table. A `WHERE` clause selects the
+  training rows, and `GROUP BY` trains one model per group. Runs after
+  `onnx_iris`. Requires the modules `onnxruntime`, `scikit-learn` and
+  `skl2onnx`.
 
 ## Running the examples
 
@@ -52,17 +59,19 @@ so each statement, Python source included, is echoed before its result:
 ./run.sh misc -h 127.0.0.1 -u root
 ./run.sh slack_send             # optional, must be named explicitly
 ./run.sh onnx_iris              # optional, must be named explicitly
+./run.sh onnx_train             # optional, after onnx_iris
 ```
 
 Extra arguments are passed to the client. `slack_send` and
 `pagerduty_send` are optional: they post to real endpoints, so the
 no-argument form skips them and they run only when named explicitly.
 Set the webhook URL / routing key in their `config` tables first.
-`onnx_iris` is optional because it creates tables in the schema `xmp`
-and needs `onnxruntime` in the bundled interpreter:
+`onnx_iris` and `onnx_train` are optional because they create tables in
+the schema `xmp` and need modules in the bundled interpreter:
 
 ```sh
 <plugindir>/lang_python/bin/python3.14 -m pip install onnxruntime
+<plugindir>/lang_python/bin/python3.14 -m pip install scikit-learn skl2onnx   # onnx_train
 ```
 
 List the installed functions and clean up:

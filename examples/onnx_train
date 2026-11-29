@@ -1,0 +1,75 @@
+-- Train an ONNX model inside the server.
+--
+-- The example onnx_iris stores a model that was trained outside the
+-- server.  Here the training is a query: py_agg passes the columns of the
+-- training rows as numpy arrays, the function fits a logistic regression
+-- and returns the model as ONNX bytes, and INSERT ... SELECT stores it.
+--
+--   example_onnx_train     trains a model on a group of rows, returns a BLOB
+--
+-- Run onnx_iris first: it creates the tables and the functions
+-- example_onnx_load and example_onnx_accuracy.
+--
+-- Requires the modules onnxruntime, scikit-learn and skl2onnx:
+--   pip install onnxruntime scikit-learn skl2onnx
+-- Requires MariaDB 13.3 or later for py_agg.
+
+USE xmp;
+
+SELECT py_replace_function('example_onnx_train', 'BLOB',
+        'sepal_len,sepal_wid,petal_len,petal_wid,species', '
+    import numpy
+    from sklearn.linear_model import LogisticRegression
+    from skl2onnx import to_onnx
+    from skl2onnx.common.data_types import FloatTensorType
+    x = numpy.column_stack([sepal_len, sepal_wid, petal_len, petal_wid])
+    x = x.astype(numpy.float32)
+    model = LogisticRegression(max_iter=1000).fit(x, species)
+    onnx_model = to_onnx(
+        model,
+        initial_types=[("input", FloatTensorType([None, 4]))],
+        options={"zipmap": False},
+        target_opset=17)
+    result = onnx_model.SerializeToString()
+');
+
+
+-- Train on the rows with an even id and keep the model in the table.
+-- The rows with an odd id stay unseen.
+REPLACE INTO models (name, model)
+    SELECT 'iris_even',
+           py_agg('example_onnx_train',
+                  sepal_len, sepal_wid, petal_len, petal_wid, species)
+        FROM iris WHERE id % 2 = 0;
+
+SELECT name, LENGTH(model) AS bytes FROM models ORDER BY name;
+
+SELECT py_call('example_onnx_load', name, model) AS loaded
+    FROM models WHERE name = 'iris_even';
+
+-- The share of correct predictions on the rows that the model has not seen.
+SELECT COUNT(*) AS flowers,
+       py_agg('example_onnx_accuracy', 'iris_even',
+              sepal_len, sepal_wid, petal_len, petal_wid, species) AS accuracy
+    FROM iris WHERE id % 2 = 1;
+
+
+-- GROUP BY trains one model per group: three models in one statement,
+-- each on a third of the rows.
+REPLACE INTO models (name, model)
+    SELECT CONCAT('iris_fold', id % 3),
+           py_agg('example_onnx_train',
+                  sepal_len, sepal_wid, petal_len, petal_wid, species)
+        FROM iris GROUP BY id % 3;
+
+SELECT py_call('example_onnx_load', name, model) AS loaded
+    FROM models WHERE name LIKE 'iris\_fold%' ORDER BY name;
+
+-- Each of the three models on the rows of the other two thirds.
+SELECT m.name, COUNT(*) AS flowers,
+       py_agg('example_onnx_accuracy', m.name,
+              sepal_len, sepal_wid, petal_len, petal_wid, species) AS accuracy
+    FROM models m JOIN iris i
+      ON m.name <> CONCAT('iris_fold', i.id % 3)
+    WHERE m.name LIKE 'iris\_fold%'
+    GROUP BY m.name;
