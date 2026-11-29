@@ -60,6 +60,9 @@ The plugin builds in one of two ways:
 - C/C++ compiler (GCC or Clang)
 - CMake 3.x
 - Standard MariaDB build dependencies
+- `patchelf`
+- libffi with its headers (`libffi-devel`): the module `ctypes` of the
+  bundled CPython needs it. CMake stops with an error when it is missing
 - Internet access (CMake downloads CPython and numpy automatically)
 
 ### Rocky Linux 9 / RHEL 9
@@ -72,7 +75,7 @@ dnf -y install \
     ncurses-devel openssl-devel pcre2-devel \
     libaio-devel zlib-devel xz-devel bzip2-devel \
     snappy-devel lz4-devel libxml2-devel libcurl-devel \
-    systemd-devel pam-devel
+    systemd-devel pam-devel libffi-devel
 ```
 
 For running the test suite (MTR), also install:
@@ -104,6 +107,7 @@ The plugin `.so` and bundled Python runtime are in the build tree under
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `PYTHON_SHA256` | STRING | *(empty)* | SHA-256 checksum of the CPython source tarball. When set, the download is verified. Obtain the hash from [python.org/downloads](https://www.python.org/downloads/). Without it, a warning is printed but the build proceeds. |
+| `PYTHON_BUILD_JOBS` | STRING | number of cores minus two | Parallel jobs of the CPython build. A job count given to the outer build (`make -j`, `cmake --build -j`) does not reach this step. |
 
 ### Useful MariaDB options
 

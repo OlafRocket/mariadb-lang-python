@@ -24,6 +24,18 @@ IF(NOT PATCHELF_EXECUTABLE)
     "patchelf is required to build lang_python (install with: dnf install patchelf)")
 ENDIF()
 
+# libffi is needed by the module ctypes of the bundled CPython.  The
+# configure script of CPython leaves ctypes out without an error when the
+# headers are missing, and packages that need it (scipy, and with it
+# scikit-learn) then fail at import.
+FIND_PATH(LIBFFI_INCLUDE_DIR ffi.h)
+FIND_LIBRARY(LIBFFI_LIBRARY ffi)
+IF(NOT LIBFFI_INCLUDE_DIR OR NOT LIBFFI_LIBRARY)
+  MESSAGE(FATAL_ERROR
+    "libffi is required to build lang_python: the bundled Python needs it "
+    "for ctypes (install with: dnf install libffi-devel)")
+ENDIF()
+
 # ---------------------------------------------------------------------------
 # Bundled CPython (shared build)
 # ---------------------------------------------------------------------------
@@ -68,6 +80,18 @@ ENDIF()
 # INTERFACE_INCLUDE_DIRECTORIES is valid before the build runs.
 MAKE_DIRECTORY("${PYTHON_INCLUDE}")
 
+# Parallel jobs of the CPython build: all cores but two, so that the
+# machine stays usable.  Override with -DPYTHON_BUILD_JOBS=<n>.
+IF(NOT PYTHON_BUILD_JOBS)
+  INCLUDE(ProcessorCount)
+  ProcessorCount(_python_cores)
+  IF(_python_cores GREATER 2)
+    MATH(EXPR PYTHON_BUILD_JOBS "${_python_cores} - 2")
+  ELSE()
+    SET(PYTHON_BUILD_JOBS 1)
+  ENDIF()
+ENDIF()
+
 # ---------------------------------------------------------------------------
 # Download → configure (autoconf) → make → make install
 # ---------------------------------------------------------------------------
@@ -88,10 +112,10 @@ ExternalProject_Add(cpython
       --disable-test-modules     # skip test extension modules (Python >= 3.10)
 
   # Note: $(MAKE) only works under the Make generator: Ninja parses `$(` as
-  # a bad $-escape. Use literal `make` with -j so CPython still builds in
-  # parallel; we lose Make's jobserver coordination, but CPython only
-  # rebuilds on a clean, so oversubscription is a non-issue.
-  BUILD_COMMAND   make -j
+  # a bad $-escape. Use literal `make` with an explicit job count, so
+  # CPython builds in parallel; Make's jobserver coordination is lost, and
+  # a job count given to the outer build does not reach this step.
+  BUILD_COMMAND   make -j${PYTHON_BUILD_JOBS}
   INSTALL_COMMAND make install
 
   # Declare the byproduct so Ninja/make know about it before it exists.

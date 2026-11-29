@@ -72,7 +72,7 @@ RUN dnf -y install epel-release && \
         ncurses-devel openssl-devel pcre2-devel \
         libaio-devel zlib-devel xz-devel bzip2-devel \
         snappy-devel lz4-devel libxml2-devel libcurl-devel \
-        systemd-devel pam-devel \
+        systemd-devel pam-devel libffi-devel \
         perl perl-XML-Parser perl-Data-Dumper perl-Getopt-Long \
         perl-Memoize perl-JSON-PP perl-Term-ANSIColor \
         perl-Test-Simple perl-Time-HiRes perl-FindBin \
@@ -165,7 +165,7 @@ FROM rockylinux:9 AS base-image
 
 RUN dnf -y --allowerasing install \
         ncurses-libs openssl-libs pcre2 libaio zlib xz-libs bzip2-libs \
-        snappy lz4-libs libxml2 libcurl systemd-libs pam \
+        snappy lz4-libs libxml2 libcurl systemd-libs pam libffi \
         perl perl-Data-Dumper perl-Getopt-Long perl-JSON-PP \
         perl-Term-ANSIColor perl-Test-Simple perl-Time-HiRes \
     && dnf clean all
