@@ -26,7 +26,7 @@ once per statement. This project explores the uses outside that shape.
 | Incremental aggregates | Can groups larger than memory be processed? | Python aggregate classes (`step` / `finalize`) that receive chunks of rows |
 | In-process server access | Can Python query the server it runs in, with no client connection and no text protocol? | The built-in `inhost` module; `inhost.sql.query_array()` returns one numpy array per column |
 | Numerical and ML workloads | Can VECTOR columns and bulk numeric data reach numpy without a Python object per cell? | VECTOR as `float32` arrays; binary column buffers filled with the GIL released |
-| Cost | What does a Python call cost per row? | About 10 µs per row for a scalar call against 0.13 µs for native SQL; measured with the harness in [bench/](bench/README.md) |
+| Cost | What does a Python call cost per row? | About 0.55 µs per row for `py_call` and `py_exec`, 23 µs for `py_eval`, against 0.13 µs for native SQL; measured with the harness in [bench/](bench/README.md) |
 | Parallelism | Can Python calls of concurrent connections run in parallel? | Planned: free-threaded CPython |
 | Language integration | Can a stored routine be written in Python and called by its name? | `CREATE FUNCTION / PROCEDURE ... LANGUAGE PYTHON AS $$ ... $$`, on a server branch that adds a language plugin type. Triggers: later |
 
