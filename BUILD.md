@@ -240,6 +240,10 @@ named build targets that share one builder stage:
 - **`full-image`** (default): `base-image` + the `lang_python.so`
   plugin and its test files.  This is the image for normal use.
 
+The images are built with the default options of the plugin: the
+experimental module `inhost.sql` (`LANG_PYTHON_INHOST_SQL`) is not
+part of them.
+
 When the images are pushed to a registry, consumers that have the base
 image pull only the small plugin layer (~10 MB) on plugin updates.
 

@@ -745,6 +745,8 @@ result = str(df.describe())
 
 A ready-to-use container image is available.  See the `Containerfile` in the
 plugin source directory for build instructions.
+The image is built with the default options: `inhost.sql` is not part
+of it.
 
 ```bash
 # Run

@@ -44,8 +44,8 @@ The pin and the procedure for moving it are in [BUILD.md](BUILD.md).
 | Phase | In version 0.5 |
 |---|---|
 | 1, 1.5 | Included |
-| 1.6 | Included, on the plugin SQL service: values pass through text, the result is buffered in full |
-| 2 | `inhost.sql.query_array` included. Aggregates (`py_agg`, Python aggregate classes) not included: they need native aggregate function plugins (MDEV-40672), which are in MariaDB 13.3 |
+| 1.6 | The `inhost` module with `version`, `check_killed()`, `warn()` and `session` is included. `inhost.sql` is an experimental build option (`LANG_PYTHON_INHOST_SQL`, default OFF), on the plugin SQL service: values pass through text, the result is buffered in full |
+| 2 | `inhost.sql.query_array` is part of the build option `inhost.sql`. Aggregates (`py_agg`, Python aggregate classes) not included: they need native aggregate function plugins (MDEV-40672), which are in MariaDB 13.3 |
 | 3 and later | Not included |
 
 The phase descriptions below record the results of the research line on
@@ -118,20 +118,7 @@ The built-in extension module `inhost` provides this (see
 `py_inhost_module.cc` and [USAGE.md](USAGE.md)). `inhost` is a
 namespace for the services of the server.
 
-| Member | State |
-|---|---|
-| `inhost.version`, `inhost.check_killed()`, `inhost.warn()`, `inhost.session` | In every build. They use plugin services and the functions of `mysql/plugin.h` only |
-| `inhost.sql` | Experimental. Built only with the CMake option `LANG_PYTHON_INHOST_SQL=ON` |
-
-Decisions on the members:
-
-| Decision | Reason |
-|---|---|
-| `inhost.sql` is a build option, OFF by default. | It runs without privilege checks and outside the transaction of the caller, and it reads client structures that the plugin SQL service has no function for. None of this can be changed on an unmodified server. |
-| `lang_python_db_access` stays ON by default in a build with `inhost.sql`. | The build option is the opt-in. |
-| No write to the server error log from Python. | The file is shared by all sessions; any caller of a `py_*` function could fill it. |
-| No progress report from Python. | `thd_progress_init()` may be called once per statement (a second call fails an assertion in a debug server), and the progress state is shared with the server's own progress of `ALTER TABLE` and `LOAD DATA`. |
-| No Galera state. | The calls of the wsrep service are made for storage engines; the cluster state is in status variables, which have no plugin interface. |
+In the 13.3 line `inhost.sql` is its only service:
 
 ```python
 import inhost
@@ -170,6 +157,23 @@ Consequences of the separate THD:
 | Writes from a per-row function | Hazardous: the optimizer may invoke the function any number of times, in any order. Documented, not prevented. |
 | GIL | Released while the internal statement runs. |
 | Kill switch | `SET GLOBAL lang_python_db_access = OFF`. |
+
+Version 0.5:
+
+| Member | State |
+|---|---|
+| `inhost.version`, `inhost.check_killed()`, `inhost.warn()`, `inhost.session` | In every build. They use plugin services and the functions of `mysql/plugin.h` only |
+| `inhost.sql` | Experimental. Built only with the CMake option `LANG_PYTHON_INHOST_SQL=ON` |
+
+Decisions on the members:
+
+| Decision | Reason |
+|---|---|
+| `inhost.sql` is a build option, OFF by default. | It runs without privilege checks and outside the transaction of the caller, and it reads client structures that the plugin SQL service has no function for. None of this can be changed on an unmodified server. |
+| `lang_python_db_access` stays ON by default in a build with `inhost.sql`. | The build option is the opt-in. |
+| No write to the server error log from Python. | The file is shared by all sessions; any caller of a `py_*` function could fill it. |
+| No progress report from Python. | `thd_progress_init()` may be called once per statement (a second call fails an assertion in a debug server), and the progress state is shared with the server's own progress of `ALTER TABLE` and `LOAD DATA`. |
+| No Galera state. | The calls of the wsrep service are made for storage engines; the cluster state is in status variables, which have no plugin interface. |
 
 Open:
 
