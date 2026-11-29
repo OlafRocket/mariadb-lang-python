@@ -93,6 +93,7 @@ The plugin `.so` and bundled Python runtime are in the build tree under
 
 | Option | Type | Default | Description |
 |---|---|---|---|
+| `LANG_PYTHON_INHOST_SQL` | BOOL | `OFF` | Experimental. Builds the Python module `inhost.sql` (SQL from Python on an internal session) and the system variable `lang_python_db_access`. SQL issued through it runs without privilege checks; see [LIMITATIONS.md](LIMITATIONS.md). |
 | `PYTHON_SHA256` | STRING | *(empty)* | SHA-256 checksum of the CPython source tarball. When set, the download is verified. Obtain the hash from [python.org/downloads](https://www.python.org/downloads/). Without it, a warning is printed but the build proceeds. |
 
 ### Useful MariaDB options
@@ -214,6 +215,10 @@ podman exec mdb \
 cd mysql-test
 perl mysql-test-run.pl --suite=lang_python --force
 ```
+
+The tests of `inhost.sql` (`py_inhost`, `py_query_array`,
+`py_query_array_threads`, `py_thread_state_nested`) are skipped unless
+the plugin is built with `-DLANG_PYTHON_INHOST_SQL=ON`.
 
 ### In a container
 

@@ -200,7 +200,9 @@ PyObject *Item_func_py_call::execute(bool &out_owns)
       Level 4: Python raised.  Unlike the inline functions, strictness
       was frozen into the catalog row at create time.
     */
-    if (entry->strict_errors)
+    if (report_kill())
+      ;
+    else if (entry->strict_errors)
       raise_python_error();
     else
       emit_python_warning();

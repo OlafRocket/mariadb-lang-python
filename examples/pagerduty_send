@@ -8,6 +8,8 @@
 -- built-in inhost module (in-process SQL, no client connection), so no SQL
 -- helper function is needed. Note that inhost.sql runs on a separate internal
 -- connection: always qualify table names, as there is no current database.
+-- inhost.sql is experimental: the plugin must be built with
+-- -DLANG_PYTHON_INHOST_SQL=ON.
 --
 -- Replace the pagerduty_key value with your own routing key before running.
 

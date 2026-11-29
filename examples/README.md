@@ -21,7 +21,8 @@ The files:
 - `pagerduty_send` is similar, but a PagerDuty incident is triggered instead
   (`example_pagerduty_incident`), which alerts a support team. Unlike
   `slack_send`, the Python body reads its configuration itself, with the
-  built-in `inhost` module (in-process SQL access).
+  built-in `inhost` module (in-process SQL access). It needs a plugin built
+  with the experimental option `LANG_PYTHON_INHOST_SQL=ON`.
 - `ping` shows how to measure the latency of another MariaDB server (or any
   other host). `example_ping` sends a ping; `example_ping_stats` runs a
   series of pings and calculates statistics (min, max, average,

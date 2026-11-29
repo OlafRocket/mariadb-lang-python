@@ -106,7 +106,7 @@ the `min_s` and `max_s` columns show the spread within a run.
 | `py_eval_per_row` | `py_eval` evaluated per row: compiles every call |
 | `py_exec_per_row`, `py_exec_per_row_block` | `py_exec` per row, one-line and multi-line body: compile cache |
 | `py_call_per_row` | Named function per row |
-| `inhost_query_numeric`, `inhost_query_strings` | `inhost.sql.query()` returning all rows |
+| `inhost_query_numeric`, `inhost_query_strings` | `inhost.sql.query()` returning all rows. The `inhost_*` cases need a plugin built with `LANG_PYTHON_INHOST_SQL=ON` |
 | `inhost_query_array` | `inhost.sql.query_array()` |
 | `inhost_point_query_per_row` | One indexed `inhost.sql.query()` per row: cost of an internal session per call |
 

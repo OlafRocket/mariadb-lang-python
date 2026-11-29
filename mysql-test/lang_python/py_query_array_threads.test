@@ -1,3 +1,4 @@
+--source have_inhost_sql.inc
 --source include/have_sequence.inc
 
 --echo #

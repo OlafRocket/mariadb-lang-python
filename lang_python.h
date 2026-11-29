@@ -28,7 +28,6 @@ typedef struct _object PyObject;          /* Python.h (CPython) */
 
 bool lang_python_use_numpy();
 bool lang_python_strict_errors(THD *thd);
-bool lang_python_db_access();
 
 /* -------------------------------------------------------------------------
    Shared Python helpers: defined in item_func_python.cc.

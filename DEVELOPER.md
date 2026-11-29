@@ -13,10 +13,13 @@ layout, the development loop and the tests.
 | `item_func_python.cc`, `.h` | `py_eval`, `py_exec`; return type parsing shared by all functions |
 | `item_func_py_named.cc`, `.h` | `py_call` and the management functions (`py_create_function`, `py_replace_function`, `py_drop_function`) |
 | `py_func_catalog.cc`, `.h` | Catalog table `mysql.lang_python_func` and its in-memory cache of compiled bodies |
-| `py_inhost_module.cc`, `.h` | Built-in Python module `inhost` (`inhost.sql.query`, `query_sets`, `execute`, `query_array`): parameters and Python result objects (`inhost.sql.Rows`) |
-| `py_inhost_rowsink.cc`, `.h` | Row sink that executes every `inhost.sql` statement through the plugin SQL service and parses the text result into column buffers |
+| `py_inhost_module.cc`, `.h` | Built-in Python module `inhost`: `version`, `check_killed()`, `warn()`, `session` |
+| `py_inhost_sql.h` | Interface of the optional part `inhost.sql`. The CMake option `LANG_PYTHON_INHOST_SQL` selects one of its two implementations |
+| `py_inhost_sql.cc` | With the option: `inhost.sql.query`, `query_sets`, `execute`, `query_array`, parameters, Python result objects (`inhost.sql.Rows`), the system variable `lang_python_db_access` |
+| `py_inhost_sql_none.cc` | Without the option: no submodule, no variable |
+| `py_inhost_rowsink.cc`, `.h` | With the option: row sink that executes every `inhost.sql` statement through the plugin SQL service and parses the text result into column buffers |
 | `py_local_session.cc`, `.h` | Opens a local connection of the SQL service on a session of its own; used by `inhost.sql` and the catalog |
-| `py_columns.cc`, `.h` | Column buffer to numpy array conversion for `query_array` |
+| `py_columns.cc`, `.h` | With the option: column buffer to numpy array conversion for `query_array` |
 | `marshal.cc`, `unmarshal.cc` | SQL value to Python object and back, for scalar calls |
 | `py_numpy.h` | The one include for the numpy C API; every source file that uses numpy includes it |
 | `py_thread_pin.h`, `py_thread_pin.cc` | `Py_thread_pin`: keeps the Python thread state of a server thread for the duration of a statement |
@@ -89,10 +92,12 @@ several connections.
 | `errors`, `errors_lax` | Strict and lax error handling |
 | `settings` | System variables, numpy availability |
 | `py_named` | Named functions and the catalog |
-| `py_inhost` | `inhost.sql.query` / `query_sets` / `execute`: cell types, column names, parameters, several result sets, session separation |
-| `py_query_array`, `py_query_array_threads` | `query_array`: types, NULLs, parameters, errors; concurrent connections |
+| `py_inhost_module` | `inhost.version`, `check_killed()` with `max_statement_time` and `KILL QUERY`, `warn()`, `session`; `inhost.sql` and `lang_python_db_access` exist together or not at all |
+| `py_inhost` | `inhost.sql.query` / `query_sets` / `execute`: cell types, column names, parameters, several result sets, session separation. Needs `LANG_PYTHON_INHOST_SQL=ON` (`have_inhost_sql.inc`) |
+| `py_query_array`, `py_query_array_threads` | `query_array`: types, NULLs, parameters, errors; concurrent connections. Needs `LANG_PYTHON_INHOST_SQL=ON` |
 | `py_optimizer` | Optimizer contract: calls per row with constant arguments, no call in `PREPARE` and `EXPLAIN`, no index lookup, no index condition pushdown, generated columns |
-| `py_thread_state` | Statement shapes that create and release the Python thread state: several Python items, subqueries, prepared statements, failing statements, stored procedure loops, nested statements through `inhost.sql` |
+| `py_thread_state` | Statement shapes that create and release the Python thread state: several Python items, subqueries, prepared statements, failing statements, stored procedure loops |
+| `py_thread_state_nested` | The same for a statement run from Python through `inhost.sql` that calls Python again. Needs `LANG_PYTHON_INHOST_SQL=ON` |
 
 Conventions:
 
@@ -124,6 +129,7 @@ error. Places to re-check:
 
 | Area | Dependency |
 |---|---|
-| All SQL functions | `Create_native_func`, `Plugin_function`, `Item_func_hybrid_field_type` |
-| `inhost.sql` (`query`, `query_sets`, `execute`, `query_array`) | Plugin SQL service. Beyond its functions: `mysql_real_connect_local()` creating a THD of its own when no THD is current; `MYSQL_RES::fields`; `MYSQL::methods->fetch_lengths` and `read_query_result` (details in `py_inhost_rowsink.cc`) |
+| All SQL functions | `Create_native_func`, `Plugin_function`, `Item_func_hybrid_field_type`; `THD::killed` and `THD::send_kill_message()` to report a kill in place of the Python exception |
+| `inhost.check_killed()`, `warn()`, `session` | Plugin services only (kill statement, print error), the session accessors of `mysql/plugin.h` and `_current_thd()`. No server structure is read |
+| `inhost.sql` (`query`, `query_sets`, `execute`, `query_array`), only with `LANG_PYTHON_INHOST_SQL=ON` | Plugin SQL service. Beyond its functions: `mysql_real_connect_local()` creating a THD of its own when no THD is current; `MYSQL_RES::fields`; `MYSQL::methods->fetch_lengths` and `read_query_result` (details in `py_inhost_rowsink.cc`) |
 | Catalog | Plugin SQL service, with `mysql_real_connect_local()` creating a THD of its own when no THD is current (`py_local_session.cc`) |

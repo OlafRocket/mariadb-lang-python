@@ -116,8 +116,22 @@ without a client connection?
 
 The built-in extension module `inhost` provides this (see
 `py_inhost_module.cc` and [USAGE.md](USAGE.md)). `inhost` is a
-namespace: `inhost.sql` exists today, and further server services get
-sibling submodules.
+namespace for the services of the server.
+
+| Member | State |
+|---|---|
+| `inhost.version`, `inhost.check_killed()`, `inhost.warn()`, `inhost.session` | In every build. They use plugin services and the functions of `mysql/plugin.h` only |
+| `inhost.sql` | Experimental. Built only with the CMake option `LANG_PYTHON_INHOST_SQL=ON` |
+
+Decisions on the members:
+
+| Decision | Reason |
+|---|---|
+| `inhost.sql` is a build option, OFF by default. | It runs without privilege checks and outside the transaction of the caller, and it reads client structures that the plugin SQL service has no function for. None of this can be changed on an unmodified server. |
+| `lang_python_db_access` stays ON by default in a build with `inhost.sql`. | The build option is the opt-in. |
+| No write to the server error log from Python. | The file is shared by all sessions; any caller of a `py_*` function could fill it. |
+| No progress report from Python. | `thd_progress_init()` may be called once per statement (a second call fails an assertion in a debug server), and the progress state is shared with the server's own progress of `ALTER TABLE` and `LOAD DATA`. |
+| No Galera state. | The calls of the wsrep service are made for storage engines; the cluster state is in status variables, which have no plugin interface. |
 
 ```python
 import inhost

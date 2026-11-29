@@ -19,9 +19,9 @@
 
 /*
   Built-in `inhost` Python module (Phase 1.6): the namespace through which
-  Python bodies reach the hosting MariaDB server's services.  Today:
-  inhost.sql (in-process database access); future services (e.g. inhost.uid)
-  get their own submodules.  See py_inhost_module.cc.
+  Python bodies reach the hosting MariaDB server's services.  See
+  py_inhost_module.cc for the members; inhost.sql (in-process database
+  access) is an optional part behind py_inhost_sql.h.
 
   The init function must be registered with
   PyImport_AppendInittab("inhost", ...) BEFORE Py_Initialize.

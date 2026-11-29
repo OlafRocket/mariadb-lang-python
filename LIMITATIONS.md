@@ -40,8 +40,9 @@ their own sections below.
 - **A runaway Python call blocks the whole server's Python, not just its own
   connection.**  Because of the single GIL, an infinite loop or a
   long-running `py_exec` holds the GIL and stalls every other connection's
-  Python calls.  There is no execution timeout, no memory cap, and no way
-  to interrupt a call.
+  Python calls.  There is no memory cap.  `KILL` and
+  `max_statement_time` end a body only when it asks with
+  `inhost.check_killed()`; a body that does not ask runs to its end.
 
 - **`py_eval` compiles its expression on every call**, so per-row use
   pays the parse and compile cost for every row (about 23 µs per row
@@ -70,8 +71,9 @@ their own sections below.
   True table-valued results need Phase 6 (only the JSON + `JSON_TABLE`
   convention before then).
 
-- **SQL from Python runs outside the calling statement.**  `inhost.sql`
-  (Phase 1.6) reads and writes through a separate internal connection; see
+- **SQL from Python is an experimental build option and runs outside
+  the calling statement.**  `inhost.sql` (Phase 1.6) reads and writes
+  through a separate internal connection; see
   In-process DB access below.  SQL atomic with the outer statement is
   addressed by Phase 6.
 
@@ -120,7 +122,34 @@ their own sections below.
   `py_replace_function` affects the next statement, not one in flight,
   which makes drop/replace safe under load.
 
+## The inhost module
+
+- **`inhost.check_killed()` is cooperative.**  The body decides where
+  it can be interrupted.  Python code that does not call it, and C
+  extension code (a numpy operation, a model forward pass), run to
+  their end after a `KILL`.
+
+- **`inhost.warn()` can fail the statement.**  In `INSERT` and `UPDATE`
+  under a strict `sql_mode` the server turns every warning into an
+  error.  All messages carry the error number 1105.
+
+- **No session on threads that Python starts.**  `check_killed()`,
+  `warn()` and `inhost.session` raise `RuntimeError` there.
+
+- **`inhost.session` has three attributes** (`connection_id`,
+  `tx_isolation`, `tx_read_only`).  The plugin interface of the server
+  has no function to read other system or status variables.
+
+- **Not included:** a progress report (`thd_progress_init()` may be
+  called once per statement and shares its state with the progress of
+  `ALTER TABLE` and `LOAD DATA`) and a write to the server error log
+  (a file shared by all sessions).
+
 ## In-process DB access (Phase 1.6)
+
+`inhost.sql` is experimental.  It is built only with the CMake option
+`LANG_PYTHON_INHOST_SQL=ON` (default OFF); the items of this section
+apply to such a build.
 
 - **Every `inhost.sql` call (`query`, `execute`, `query_array`) is its
   own session and transaction.**  No visibility into the outer
@@ -160,7 +189,8 @@ their own sections below.
 
 - **Internal SQL runs grants-free**, like the catalog writes: there is
   no per-user credential model for the internal connection.  The
-  `lang_python_db_access` global is the only control (ON by default).
+  controls are the build option and the global variable
+  `lang_python_db_access` (ON by default in a build with `inhost.sql`).
 
 - **Deadlock/timeout risk against the outer statement's locks.**  An
   internal query touching a table the calling statement has locked

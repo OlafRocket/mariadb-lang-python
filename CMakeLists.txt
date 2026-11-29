@@ -142,9 +142,24 @@ TARGET_INCLUDE_DIRECTORIES(python3_bundled INTERFACE
 # ---------------------------------------------------------------------------
 # The plugin itself
 # ---------------------------------------------------------------------------
+
+# inhost.sql: SQL from Python on an internal session.  Experimental: it
+# runs without privilege checks and reads client structures that the
+# plugin SQL service has no function for (LIMITATIONS.md).  Both source
+# sets implement py_inhost_sql.h.
+OPTION(LANG_PYTHON_INHOST_SQL
+  "Build the experimental Python module inhost.sql (SQL from Python on an internal session, without privilege checks)"
+  OFF)
+IF(LANG_PYTHON_INHOST_SQL)
+  SET(LANG_PYTHON_INHOST_SQL_SOURCES
+    py_inhost_sql.cc py_inhost_rowsink.cc py_columns.cc)
+ELSE()
+  SET(LANG_PYTHON_INHOST_SQL_SOURCES py_inhost_sql_none.cc)
+ENDIF()
+
 MYSQL_ADD_PLUGIN(lang_python plugin.cc lang_python.cc item_func_python.cc
   item_func_py_named.cc py_func_catalog.cc py_inhost_module.cc
-  py_inhost_rowsink.cc py_local_session.cc py_columns.cc py_thread_pin.cc
+  ${LANG_PYTHON_INHOST_SQL_SOURCES} py_local_session.cc py_thread_pin.cc
   marshal.cc unmarshal.cc
   RECOMPILE_FOR_EMBEDDED MODULE_ONLY COMPONENT Server
   LINK_LIBRARIES python3_bundled ${CMAKE_DL_LIBS} m Threads::Threads

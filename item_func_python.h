@@ -305,6 +305,13 @@ protected:
   void format_python_exception(char *buf, size_t buflen);
   void emit_python_warning();
   void raise_python_error();
+  /*
+    A killed statement reports the kill, not the Python exception that
+    ended the body (inhost.check_killed() raises one for this purpose).
+    Returns true, with the exception cleared and the kill reported, when
+    the statement was killed.  GIL held.
+  */
+  bool report_kill();
 
 private:
   Py_thread_pin m_pin;                    /* thread state of this statement */

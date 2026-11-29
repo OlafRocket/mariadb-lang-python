@@ -33,6 +33,7 @@
 
 #include "lang_python.h"
 #include "py_inhost_module.h"
+#include "py_inhost_sql.h"
 #include "py_func_catalog.h"
 
 /* -------------------------------------------------------------------------
@@ -104,33 +105,20 @@ bool lang_python_strict_errors(THD *thd)
 }
 
 /*
-  lang_python_db_access: kill switch for the built-in `inhost.sql` Python
-  module (Phase 1.6).  ON (default): bodies may run SQL on an internal
-  connection; OFF: inhost.sql.query()/execute() raise inhost.sql.Error.
-  Global, settable at runtime: SET GLOBAL lang_python_db_access = 0;
+  The list is filled at the first call, which is the initialization of
+  the plugin declaration (plugin.cc): lang_python_db_access exists only
+  in a build with inhost.sql (py_inhost_sql.h).
 */
-static my_bool db_access_var= TRUE;
-
-bool lang_python_db_access()
-{
-  return db_access_var;
-}
-
-static MYSQL_SYSVAR_BOOL(db_access, db_access_var,
-  PLUGIN_VAR_RQCMDARG,
-  "Allow Python bodies to run SQL on the local server via the built-in "
-  "inhost.sql module (query/execute on an internal connection)",
-  NULL, NULL, TRUE);
-
-static struct st_mysql_sys_var *sys_vars[]= {
-  MYSQL_SYSVAR(vector_numpy),
-  MYSQL_SYSVAR(strict_errors),
-  MYSQL_SYSVAR(db_access),
-  NULL
-};
+static struct st_mysql_sys_var *sys_vars[4];
 
 struct st_mysql_sys_var **lang_python_sys_vars()
 {
+  uint n= 0;
+  sys_vars[n++]= MYSQL_SYSVAR(vector_numpy);
+  sys_vars[n++]= MYSQL_SYSVAR(strict_errors);
+  if (st_mysql_sys_var *var= py_inhost_sql_sys_var())
+    sys_vars[n++]= var;
+  sys_vars[n]= NULL;
   return sys_vars;
 }
 

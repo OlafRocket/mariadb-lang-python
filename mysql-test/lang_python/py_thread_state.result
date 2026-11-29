@@ -93,27 +93,6 @@ CALL p1();
 s
 93
 DROP PROCEDURE p1;
-# --- nested: a Python body runs a statement that calls Python per row ---
-SELECT py_exec('
-import inhost
-rows = inhost.sql.query("SELECT SUM(py_call(\'twice\', id)) FROM test.t1")
-result = int(rows[0][0])
-', 'INT') AS nested;
-nested
-30
-SELECT id, py_exec('
-import inhost
-rows = inhost.sql.query(
-    "SELECT SUM(py_call(\'twice\', id)) FROM test.t1 WHERE id <= %s", (args[0],))
-result = int(rows[0][0])
-', 'INT', id) AS nested
-FROM t1 ORDER BY id;
-id	nested
-1	2
-2	6
-3	12
-4	20
-5	30
 # --- constant items, no table ---
 SELECT py_call('twice', 21), py_eval('1 + 1', 'INT');
 py_call('twice', 21)	py_eval('1 + 1', 'INT')

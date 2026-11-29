@@ -1,0 +1,166 @@
+--echo #
+--echo # The built-in inhost module: members that every build has
+--echo #
+
+--echo # --- inhost.version ---
+SELECT py_exec('
+import inhost
+result = type(inhost.version).__name__ + ";" + str(len(inhost.version) > 0)
+', 'VARCHAR') AS version;
+SELECT VERSION() LIKE CONCAT(py_eval('__import__("inhost").version', 'VARCHAR'), '%') AS same_as_server;
+
+--echo # --- inhost.sql and lang_python_db_access exist together or not at all ---
+SELECT py_eval('hasattr(__import__("inhost"), "sql")', 'BOOL') =
+       (SELECT COUNT(*) FROM information_schema.SYSTEM_VARIABLES
+        WHERE VARIABLE_NAME = 'LANG_PYTHON_DB_ACCESS') AS consistent;
+
+--echo #
+--echo # inhost.check_killed() and inhost.Killed
+--echo #
+
+--echo # --- a statement that is not killed ---
+SELECT py_exec('
+import inhost
+result = repr(inhost.check_killed())
+', 'VARCHAR') AS not_killed;
+SELECT py_eval('__import__("inhost").Killed.__mro__[1].__name__', 'VARCHAR') AS base_class;
+
+--echo # --- max_statement_time ends a body that asks ---
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_exec('
+import inhost, time
+while True:
+    inhost.check_killed()
+    time.sleep(0.01)
+', 'INT') AS spin;
+
+--echo # --- "except Exception" does not catch Killed ---
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_exec('
+import inhost, time
+while True:
+    try:
+        inhost.check_killed()
+    except Exception:
+        pass
+    time.sleep(0.01)
+', 'INT') AS spin;
+
+--echo # --- the same with lax errors: the kill is an error, not a warning ---
+SET SESSION lang_python_strict_errors = 0;
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_exec('
+import inhost, time
+while True:
+    inhost.check_killed()
+    time.sleep(0.01)
+', 'INT') AS spin;
+SET SESSION lang_python_strict_errors = 1;
+
+--echo # --- named function, once per row ---
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1), (2), (3);
+SELECT py_create_function('spin', 'INT', 'x', '
+import inhost, time
+while x == 2:
+    inhost.check_killed()
+    time.sleep(0.01)
+result = x
+');
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time = 0.3 FOR SELECT py_call('spin', a) FROM t1 ORDER BY a;
+SELECT py_call('spin', a) AS after_timeout FROM t1 WHERE a <> 2 ORDER BY a;
+
+--echo # --- KILL QUERY from another connection ---
+connect (con1,localhost,root,,test);
+let $id= `SELECT CONNECTION_ID()`;
+--send SELECT py_call('spin', 2) AS spin
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST WHERE ID = $id AND INFO LIKE 'SELECT py_call%';
+--source include/wait_condition.inc
+--disable_query_log
+eval KILL QUERY $id;
+--enable_query_log
+connection con1;
+--error ER_QUERY_INTERRUPTED
+--reap
+SELECT py_call('spin', 1) AS after_kill;
+disconnect con1;
+connection default;
+SELECT py_drop_function('spin');
+
+--echo #
+--echo # inhost.warn()
+--echo #
+
+SELECT py_exec('
+import inhost
+inhost.warn("value clipped")
+result = 1
+', 'INT') AS r;
+SELECT py_exec('
+import inhost
+inhost.warn("row %d" % args[0])
+result = args[0]
+', 'INT', a) AS r FROM t1 ORDER BY a;
+
+--echo # --- the message is a str ---
+--error ER_UNKNOWN_ERROR
+SELECT py_exec('
+import inhost
+inhost.warn(5)
+', 'INT');
+
+--echo # --- INSERT in a strict sql_mode: the server turns the warning into an error ---
+SET @save_sql_mode= @@sql_mode;
+SET sql_mode= 'STRICT_ALL_TABLES';
+--error ER_UNKNOWN_ERROR
+INSERT INTO t1 VALUES (py_exec('
+import inhost
+inhost.warn("in a strict INSERT")
+result = 4
+', 'INT'));
+SET sql_mode= @save_sql_mode;
+SELECT a FROM t1 ORDER BY a;
+
+--echo #
+--echo # inhost.session
+--echo #
+
+SELECT py_eval('__import__("inhost").session.connection_id', 'INT') = CONNECTION_ID() AS same_id;
+SELECT py_eval('__import__("inhost").session.tx_isolation', 'VARCHAR') AS tx_isolation,
+       py_eval('repr(__import__("inhost").session.tx_read_only)', 'VARCHAR') AS tx_read_only;
+SET SESSION TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+SET SESSION TRANSACTION READ ONLY;
+SELECT py_eval('__import__("inhost").session.tx_isolation', 'VARCHAR') AS tx_isolation,
+       py_eval('repr(__import__("inhost").session.tx_read_only)', 'VARCHAR') AS tx_read_only;
+SET SESSION TRANSACTION READ WRITE;
+SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+
+--echo # --- the attributes are read only; the type has no constructor ---
+--error ER_UNKNOWN_ERROR
+SELECT py_exec('
+import inhost
+inhost.session.connection_id = 1
+', 'INT');
+--error ER_UNKNOWN_ERROR
+SELECT py_eval('type(__import__("inhost").session)()', 'INT');
+
+--echo # --- a thread started by Python has no session ---
+SELECT py_exec('
+import inhost, threading
+out = []
+def ask():
+    try:
+        inhost.check_killed()
+    except RuntimeError as e:
+        out.append(str(e))
+t = threading.Thread(target=ask)
+t.start()
+t.join()
+result = out[0]
+', 'VARCHAR') AS in_thread;
+
+--echo # --- cleanup ---
+DROP TABLE t1;
+DROP TABLE mysql.lang_python_func;

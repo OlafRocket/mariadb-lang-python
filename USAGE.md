@@ -44,7 +44,7 @@ SHOW PLUGINS;
 |---|---|---|---|---|
 | `lang_python_vector_numpy` | BOOL | ON | GLOBAL | When ON, VECTOR columns are passed to Python as `numpy.ndarray(float32)`.  When OFF, they are passed as raw `bytes`. |
 | `lang_python_strict_errors` | BOOL | ON | SESSION + GLOBAL | When ON, Python exceptions and result-type conversion failures abort the query with `ER_UNKNOWN_ERROR`.  When OFF, they emit a MariaDB warning and return SQL NULL.  See [Error handling](#error-handling). |
-| `lang_python_db_access` | BOOL | ON | GLOBAL | When OFF, the built-in `inhost.sql` module raises `inhost.sql.Error` instead of running SQL.  See [In-process server access](#in-process-server-access-the-inhost-module). |
+| `lang_python_db_access` | BOOL | ON | GLOBAL | When OFF, the built-in `inhost.sql` module raises `inhost.sql.Error` instead of running SQL.  The variable exists only in a plugin built with `inhost.sql`.  See [SQL from Python](#sql-from-python-inhostsql-experimental). |
 
 ```sql
 -- Check current value
@@ -166,9 +166,100 @@ The built-in `inhost` module is the namespace through which Python bodies
 reach the hosting server's services (available in `py_eval`, `py_exec`,
 and named-function bodies).  It is by design not a client library:
 there is nothing to connect to, because the code already runs inside the
-server.  Current members: `inhost.version` (server version string) and
-`inhost.sql` (database access); future services (e.g. `inhost.uid`) will be
-added as further submodules.
+server.
+
+| Member | Purpose | Present |
+|---|---|---|
+| `inhost.version` | Server version string | Always |
+| `inhost.check_killed()`, `inhost.Killed` | End a long body on `KILL` and on `max_statement_time` | Always |
+| `inhost.warn(msg)` | Add an SQL warning to the calling statement | Always |
+| `inhost.session` | Connection id and transaction mode of the calling session | Always |
+| `inhost.sql` | SQL from Python | Only in a plugin built with the CMake option `LANG_PYTHON_INHOST_SQL=ON` (experimental, default OFF) |
+
+All members act on the session that runs the calling statement.  On a
+thread that Python code has started (`threading.Thread`), which has no
+session, `check_killed()`, `warn()` and the attributes of `session`
+raise `RuntimeError`.
+
+#### Ending a long body: inhost.check_killed
+
+The server cannot interrupt running Python code.  A body with a long
+loop calls `inhost.check_killed()` in the loop:
+
+```sql
+SELECT py_exec('
+import inhost
+total = 0
+for i in range(args[0]):
+    if i % 10000 == 0:
+        inhost.check_killed()
+    total += i * i
+result = total
+', 'DECIMAL', 500000000);
+```
+
+- `inhost.check_killed()` returns `None` while the statement runs
+  normally.  It raises `inhost.Killed` when the statement was killed
+  (`KILL QUERY`, `KILL CONNECTION`) or has exceeded
+  `max_statement_time`.
+- `inhost.Killed` derives from `BaseException`, as `KeyboardInterrupt`
+  does: `except Exception` does not catch it.  `finally` blocks and
+  context managers run.
+- The statement ends with the error of the kill
+  (`ER_QUERY_INTERRUPTED`, `ER_STATEMENT_TIMEOUT`), in strict and in
+  lax error mode.  The Python exception is not reported.
+- The call reads one flag of the session.  Calling it every few
+  thousand iterations is sufficient.
+
+#### Warnings: inhost.warn
+
+```sql
+SELECT py_exec('
+import inhost
+x = args[0]
+if x > 100:
+    inhost.warn("value clipped to 100")
+    x = 100
+result = x
+', 'INT', 250);
+-- 100
+SHOW WARNINGS;
+-- Warning | 1105 | value clipped to 100
+```
+
+- `inhost.warn(msg)` adds a warning with the text `msg` (a `str`) to
+  the calling statement.  The error number is 1105
+  (`ER_UNKNOWN_ERROR`) for every message.
+- The server keeps `max_error_count` messages per statement and counts
+  the rest; it cuts a message at 512 bytes.
+- The server turns the warning into an error in the statements where
+  it does so for its own warnings: `INSERT` and `UPDATE` in a strict
+  `sql_mode`.  The statement then fails with the text of the warning.
+
+#### The calling session: inhost.session
+
+| Attribute | Type | Value |
+|---|---|---|
+| `inhost.session.connection_id` | `int` | Connection id, as `CONNECTION_ID()` |
+| `inhost.session.tx_isolation` | `str` | Isolation level of the current transaction, named as in `@@tx_isolation` (`REPEATABLE-READ`) |
+| `inhost.session.tx_read_only` | `bool` | `True` when the current transaction is read only |
+
+The attributes are read only and are evaluated at each access.
+
+```sql
+SELECT py_eval('__import__("inhost").session.connection_id', 'INT');
+```
+
+#### SQL from Python: inhost.sql (experimental)
+
+`inhost.sql` is experimental and is not part of a default build.  It
+is built with the CMake option `LANG_PYTHON_INHOST_SQL=ON` (see
+[BUILD.md](BUILD.md)).  In a plugin built without it, `inhost` has no
+attribute `sql` and the variable `lang_python_db_access` does not
+exist.  Reasons: SQL issued through `inhost.sql` runs without
+privilege checks and outside the transaction of the caller, and the
+implementation reads structures of the server that have no plugin
+interface (see [LIMITATIONS.md](LIMITATIONS.md)).
 
 ```sql
 SELECT py_exec('

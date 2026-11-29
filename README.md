@@ -21,7 +21,7 @@ once per statement. This project explores the uses outside that shape.
 |---|---|---|
 | Inline code | Can Python appear inside a SQL expression, with no DDL? | `py_eval`, `py_exec` |
 | Named functions without grammar changes | How much of `CREATE FUNCTION` can a plugin provide on an unmodified server? | `py_create_function`, `py_call`: persistent, compiled once. Calling a function directly by its name needs the parser. |
-| In-process server access | Can Python query the server it runs in, with no client connection? | The built-in `inhost` module on the plugin SQL service; `inhost.sql.query_array()` returns one numpy array per column |
+| In-process server access | Can Python query the server it runs in, with no client connection? | The built-in `inhost` module. `inhost.sql` runs statements on the plugin SQL service and `inhost.sql.query_array()` returns one numpy array per column; it is an experimental build option (`LANG_PYTHON_INHOST_SQL`) |
 | Numerical and ML workloads | Can VECTOR arguments and bulk numeric data reach numpy without a Python object per cell? | VECTOR arguments as `float32` arrays; column buffers filled with the GIL released |
 | Aggregates and window functions | Can Python receive a whole group of rows as numpy arrays? | Not in this version: needs native aggregate function plugins, which MariaDB 12.3 does not have |
 | Cost | What does a Python call cost per row? | About 0.5 µs per row for `py_call` and `py_exec`, 23 µs for `py_eval`, against 0.12 µs for native SQL; measured with the harness in [bench/](bench/README.md) |
@@ -54,7 +54,8 @@ SELECT py_create_function('multiply', 'INT', 'x,y', 'result = x * y');
 SELECT py_call('multiply', price, quantity) FROM orders;
 ```
 
-A query from inside Python, returned as numpy arrays:
+A query from inside Python, returned as numpy arrays (needs a plugin
+built with `-DLANG_PYTHON_INHOST_SQL=ON`):
 
 ```sql
 SELECT py_exec('
@@ -80,9 +81,12 @@ More examples, including triggers that call external services, are in
 
 | Python module | Purpose |
 |---|---|
-| `inhost.sql.query()`, `query_sets()` | Run a statement in the hosting server, return rows |
-| `inhost.sql.query_array()` | Run a statement, return one numpy array per column |
-| `inhost.sql.execute()` | Run a statement, return the affected row count |
+| `inhost.check_killed()` | End a long body on `KILL` and on `max_statement_time` |
+| `inhost.warn()` | Add an SQL warning to the calling statement |
+| `inhost.session` | Connection id and transaction mode of the calling session |
+| `inhost.sql.query()`, `query_sets()` | Run a statement in the hosting server, return rows (experimental build option) |
+| `inhost.sql.query_array()` | Run a statement, return one numpy array per column (experimental build option) |
+| `inhost.sql.execute()` | Run a statement, return the affected row count (experimental build option) |
 
 Reference: [USAGE.md](USAGE.md).
 
@@ -120,7 +124,9 @@ are described in [BUILD.md](BUILD.md).
 The plugin has no sandbox. Python code runs inside the `mariadbd`
 process with the privileges of the server user, including file system
 and network access, and a crash in Python or in a C extension stops the
-server. SQL issued through `inhost.sql` runs without grant checks. Any
+server. SQL issued through `inhost.sql` runs without grant checks;
+`inhost.sql` is an experimental build option and is not part of a
+default build. Any
 account that can execute the `py_*` functions can run arbitrary code.
 Install the plugin only on servers where every such account is trusted.
 Details: [LIMITATIONS.md](LIMITATIONS.md).

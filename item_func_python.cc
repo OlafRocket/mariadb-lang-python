@@ -298,7 +298,9 @@ PyObject *Item_func_python_base::execute(bool &out_owns)
         strict_errors ON  → my_error, query aborts
         strict_errors OFF → push_warning, SQL NULL
     */
-    if (lang_python_strict_errors(current_thd))
+    if (report_kill())
+      ;
+    else if (lang_python_strict_errors(current_thd))
       raise_python_error();
     else
       emit_python_warning();
@@ -433,6 +435,16 @@ void Item_func_python_base::raise_python_error()
   char buf[512];
   format_python_exception(buf, sizeof(buf));
   my_printf_error(ER_UNKNOWN_ERROR, "%s", MYF(0), buf);
+}
+
+bool Item_func_python_base::report_kill()
+{
+  THD *thd= current_thd;
+  if (!thd->killed)
+    return false;
+  PyErr_Clear();
+  thd->send_kill_message();
+  return true;
 }
 
 
