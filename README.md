@@ -7,6 +7,9 @@ It is a research and development project. The question it investigates:
 how far can an embedded language be taken beyond the classic stored
 procedure and stored function?
 
+Background: [Why I put Python inside MariaDB](https://olafrocket.github.io/blog/why-python-in-mariadb/),
+a blog post on the motivation of the project.
+
 Status: experimental. It requires a MariaDB server branch based on
 `main` (13.3, alpha), see [Requirements](#requirements), and is not
 intended for production use. See [LIMITATIONS.md](LIMITATIONS.md).
@@ -182,6 +185,7 @@ Details: [LIMITATIONS.md](LIMITATIONS.md).
 | [docs/NAMED_FUNCTIONS.md](docs/NAMED_FUNCTIONS.md) | Design: named functions and the catalog |
 | [docs/BULK_DATA.md](docs/BULK_DATA.md) | Design: `query_array` and `py_agg` |
 | [docs/AGGREGATE_PROTOCOL.md](docs/AGGREGATE_PROTOCOL.md) | Design: Python aggregates |
+| [Why I put Python inside MariaDB](https://olafrocket.github.io/blog/why-python-in-mariadb/) | Blog post: motivation of the project, with the example `onnx_iris` |
 
 ## License
 
